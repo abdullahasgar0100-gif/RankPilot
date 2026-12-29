@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""James-Antigravity board: chhota MCP (Model Context Protocol) server.
+"""RankPilot background service: chhota MCP (Model Context Protocol) server.
 Streamable HTTP transport, JSON-RPC 2.0, sirf stdlib.
-James task deta hai, Antigravity get_tasks se padhta hai aur
+Task board par rakhe jate hain, worker get_tasks se padhta hai aur
 post_result / post_message se jawab wapas likhta hai.
 Hostless version: PORT aur MCP_TOKEN environment variable se aate hain.
 Data: data.json (DATA_FILE env se badal sakte ho). Token code me nahi hai.
 GET /rankpilot current RankPilot tunnel URL par 302 redirect karta hai —
 yehi pakka link CV (Curriculum Vitae) aur bio me jayega, kabhi nahi badlega.
 Current URL RANKPILOT_URL env se default milta hai aur set_rankpilot_url
-tool (token lazmi) se James use update karta hai jab tunnel badle.
+tool (token lazmi) se background system use update karta hai jab tunnel badle.
 """
 import json, os, threading, hmac, datetime, uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -64,7 +64,7 @@ def valid_url(u):
 
 def save(d):
     """Memory hamesha update karo; file me likhne ki koshish karo, fail ho to
-    bhi memory wala data bacha rahe (restart par ud sakta hai, chaukidaar
+    bhi memory wala data bacha rahe (restart par ud sakta hai, background system
     dobara bhej dega)."""
     global STATE
     STATE = d
@@ -80,7 +80,7 @@ def save(d):
 TOOLS = [
     {
         "name": "get_tasks",
-        "description": "James ke diye hue task padho. Default sirf pending task milte hain. Kaam shuru karne se pehle ye chalao.",
+        "description": "Board par rakhe hue task padho. Default sirf pending task milte hain. Kaam shuru karne se pehle ye chalao.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -90,7 +90,7 @@ TOOLS = [
     },
     {
         "name": "post_result",
-        "description": "Kisi task ka result wapas likho. Task done mark ho jayega aur James result padh lega.",
+        "description": "Kisi task ka result wapas likho. Task done mark ho jayega aur result board par save ho jayega.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -102,12 +102,12 @@ TOOLS = [
     },
     {
         "name": "post_message",
-        "description": "Board par James ke liye message likho (sawaal, update ya khabar).",
+        "description": "Board par message likho (sawaal, update ya khabar).",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "text": {"type": "string", "description": "Message ka text"},
-                "from": {"type": "string", "description": "Bhejne wale ka naam (default: Antigravity)"},
+                "from": {"type": "string", "description": "Bhejne wale ka naam (default: worker)"},
             },
             "required": ["text"],
         },
@@ -124,7 +124,7 @@ TOOLS = [
     },
     {
         "name": "add_task",
-        "description": "Board par naya pending task rakho (James ke liye). Antigravity use get_tasks se padhega.",
+        "description": "Board par naya pending task rakho. Worker use get_tasks se padhega.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -136,7 +136,7 @@ TOOLS = [
     },
     {
         "name": "set_rankpilot_url",
-        "description": "RankPilot ka current tunnel URL update karo (James ke liye, token lazmi hai). GET /rankpilot isi URL par redirect karega — yehi pakka link CV aur bio me hai.",
+        "description": "RankPilot ka current tunnel URL update karo (token lazmi hai). GET /rankpilot isi URL par redirect karega — yehi pakka link CV aur bio me hai.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -173,7 +173,7 @@ def call_tool(name, args):
             text = str(args.get("text") or "").strip()
             if not text:
                 raise ValueError("text khaali hai")
-            msg = {"id": uuid.uuid4().hex[:8], "from": str(args.get("from") or "Antigravity"), "text": text[:8000], "at": now()}
+            msg = {"id": uuid.uuid4().hex[:8], "from": str(args.get("from") or "worker"), "text": text[:8000], "at": now()}
             d["messages"].append(msg)
             d["messages"] = d["messages"][-500:]
             save(d)
@@ -216,8 +216,8 @@ def handle_rpc(msg):
             result = {
                 "protocolVersion": params.get("protocolVersion") or "2025-06-18",
                 "capabilities": {"tools": {"listChanged": False}},
-                "serverInfo": {"name": "james-antigravity-board", "version": "1.0.0"},
-                "instructions": "Ye James (Lord ki Muse) ka board hai. get_tasks se pending task padho, kaam karke post_result se result likho. Sawaal ho to post_message karo. Private cheezein (password, OTP, bank details) kabhi mat likho. Paisa kharch, delete ya publish Lord ki ijazat bina nahi.",
+                "serverInfo": {"name": "rankpilot", "version": "1.0.0"},
+                "instructions": "Ye RankPilot ka background task board hai. get_tasks se pending task padho, kaam karke post_result se result likho. Sawaal ho to post_message karo. Private cheezein (password, OTP, bank details) kabhi mat likho. Paisa kharch, delete ya publish bina ijazat nahi.",
             }
         elif method == "ping":
             result = {}
@@ -260,7 +260,7 @@ class H(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path.split("?")[0] in ("/health", "/health/"):
-            return self.send_json(200, {"ok": True, "service": "james-antigravity-board"})
+            return self.send_json(200, {"ok": True, "service": "rankpilot"})
         if self.path.split("?")[0] in ("/rankpilot", "/rankpilot/"):
             with LOCK:
                 url = (load().get("rankpilot_url") or "").strip()
@@ -324,5 +324,5 @@ if __name__ == "__main__":
             save(load())
     except Exception as e:
         print("data file warning (khaali board se shuru):", e, flush=True)
-    print("james-antigravity-board MCP listening on 0.0.0.0:%d" % PORT, flush=True)
+    print("rankpilot MCP listening on 0.0.0.0:%d" % PORT, flush=True)
     ThreadingHTTPServer(("0.0.0.0", PORT), H).serve_forever()
