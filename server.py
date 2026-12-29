@@ -28,10 +28,15 @@ def now():
     return datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=5, minutes=30))).isoformat(timespec="seconds")
 
 
-def load():
+STATE = None  # memory cache: Hostless par disk read-only/ephemeral ho sakti hai
+
+
+def _load_file():
     try:
         with open(DATA_FILE) as f:
             d = json.load(f)
+        if not isinstance(d, dict):
+            d = {}
     except Exception:
         d = {}
     d.setdefault("tasks", [])
@@ -39,6 +44,14 @@ def load():
     if not d.get("rankpilot_url") and RANKPILOT_URL_DEFAULT:
         d["rankpilot_url"] = RANKPILOT_URL_DEFAULT
     return d
+
+
+def load():
+    """Pehle memory se do; memory khaali ho to file se padhkar memory me rakho."""
+    global STATE
+    if STATE is None:
+        STATE = _load_file()
+    return STATE
 
 
 def valid_url(u):
@@ -50,13 +63,18 @@ def valid_url(u):
 
 
 def save(d):
+    """Memory hamesha update karo; file me likhne ki koshish karo, fail ho to
+    bhi memory wala data bacha rahe (restart par ud sakta hai, chaukidaar
+    dobara bhej dega)."""
+    global STATE
+    STATE = d
     try:
         tmp = DATA_FILE + ".tmp"
         with open(tmp, "w") as f:
             json.dump(d, f, ensure_ascii=False, indent=1)
         os.replace(tmp, DATA_FILE)
     except Exception as e:
-        print("data save warning:", e, flush=True)
+        print("data save warning (memory me bacha hai):", e, flush=True)
 
 
 TOOLS = [
